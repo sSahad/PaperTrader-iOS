@@ -11,7 +11,7 @@
     ],
   },
   "files": [
-    { "path": "README.md.md", "target-membership": [ "PaperTrader/resources" ] },
+    { "path": "README.md", "target-membership": [ "PaperTrader/resources" ] },
     { "kind": "folder", "path": "PaperTrader", "target-membership": [ "PaperTrader" ] },
     { "kind": "folder", "path": "PaperTraderTests", "target-membership": [ "PaperTraderTests" ] },
     { "kind": "folder", "path": "PaperTraderUITests", "target-membership": [ "PaperTraderUITests" ] },

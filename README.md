@@ -1,8 +1,21 @@
 # PaperTrader — Native iOS BTC/USD Paper Trading Simulator
 
+![Swift](https://shields.io)
+![iOS](https://shields.io)
+![Xcode](https://shields.io)
+![Dependencies](https://shields.io)
+
 A native iOS paper-trading simulator for the **BTC/USD** spot market built with **SwiftUI**, **Swift Charts**, **SwiftData**, and **Swift Concurrency (`async/await`)**—with **zero third-party dependencies**.
 
 The app streams live market data from Binance's public APIs while executing all buy/sell market orders completely offline against a persistent on-device wallet starting at **\$10,000.00 USD** and **0 BTC**.
+
+---
+
+## App Demo
+
+<p align="center">
+  <img src="assets/demo.gif" alt="PaperTrader iOS Simulator Demo" width="320" />
+</p>
 
 ---
 
@@ -22,6 +35,8 @@ The codebase follows a clean, layered **MVVM + Clean Architecture** structure wi
 
 ```text
 PaperTrader/
+├── assets/
+│   └── demo.gif                           # 2x looping simulator walkthrough
 ├── Domain/
 │   ├── Models/
 │   │   ├── Candle.swift                   # OHLC data model for Swift Charts
@@ -56,6 +71,7 @@ PaperTrader/
 ### Key Design Decisions
 - **`Decimal` vs. `Double`:** All financial balances, order sizes, execution prices, and wallet arithmetic use `Decimal` with explicit scale rounding (2 decimal places for USD, 8 decimal places for BTC) to avoid binary floating-point rounding drift. `Double` is restricted strictly to Swift Charts rendering.
 - **Protocol-Driven Boundaries:** `MarketDataService` and `PortfolioRepository` decouple `DashboardViewModel` from Binance networking and SwiftData storage, enabling fast, deterministic unit tests without network calls.
+- **Actor Isolation Safety:** Pure domain types are marked `nonisolated` and `Sendable` so business logic remains independent of UI `@MainActor` isolation.
 
 ---
 
@@ -79,7 +95,7 @@ PaperTrader/
 
 ### Build & Run
 1. Clone the repository and open `PaperTrader.xcodeproj` in Xcode.
-2. Select an iOS 17.0+ Simulator or physical device.
+2. Select an iOS 17.0+ Simulator (e.g., **iPhone 16**) or physical device.
 3. Press **⌘R** (`Product > Run`) to build and launch the app.
 
 ### Run Unit Tests
