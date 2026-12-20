@@ -18,7 +18,7 @@ The app streams live market data from Binance's public APIs while executing all 
 
 ## Features
 
-- **Real-Time Price Ticker:** Streams live trades via Binance's public WebSocket (`wss://https://binance.com`) using `URLSessionWebSocketTask`.
+- **Real-Time Price Ticker:** Streams live trades via Binance's public WebSocket (`wss://stream.binance.com:9443/ws/btcusdt@trade`) using `URLSessionWebSocketTask`.
 - **Interactive Historical & Live K-Line Chart:** Fetches historical 1-minute OHLC candles from Binance's REST API (`/api/v3/klines`) and renders a zoomed-in candlestick chart with **Swift Charts**, updating the active candle and a horizontal live price indicator in real time.
 - **Offline Paper Trading Engine:** Simulates instant market **Buy** (in USD) and **Sell** (in BTC) orders locally using `Decimal` arithmetic—zero order execution network requests.
 - **SwiftData On-Device Persistence:** Persists dual-wallet balances (`USD` and `BTC`) and a reverse-chronological trade ledger across app restarts via **SwiftData** (`@Model`).
