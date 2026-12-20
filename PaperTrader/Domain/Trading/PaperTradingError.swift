@@ -7,9 +7,12 @@
 
 import Foundation
 
-enum PaperTradingError: LocalizedError {
+nonisolated enum PaperTradingError: LocalizedError, Equatable, Sendable {
     case invalidAmount
+    case amountTooSmall(minimumDescription: String)
+    case tooManyDecimalPlaces(maxDecimals: Int)
     case invalidPrice
+    case staleMarketPrice
     case insufficientCash
     case insufficientBitcoin
 
@@ -17,12 +20,18 @@ enum PaperTradingError: LocalizedError {
         switch self {
         case .invalidAmount:
             return "Enter an amount greater than zero."
+        case .amountTooSmall(let minimumDescription):
+            return "Minimum order size is \(minimumDescription)."
+        case .tooManyDecimalPlaces(let maxDecimals):
+            return "Enter at most \(maxDecimals) decimal places."
         case .invalidPrice:
             return "A valid live market price is not available yet."
+        case .staleMarketPrice:
+            return "Live connection lost. Wait for live price feed to reconnect before trading."
         case .insufficientCash:
-            return "There is not enough USD in your wallet for this purchase."
+            return "Not enough USD in your wallet for this purchase."
         case .insufficientBitcoin:
-            return "There is not enough BTC in your wallet for this sale."
+            return "Not enough BTC in your wallet for this sale."
         }
     }
 }

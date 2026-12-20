@@ -8,7 +8,7 @@
 import Foundation
 
 /// The complete local paper-trading account.
-struct Portfolio: Codable, Equatable {
+nonisolated struct Portfolio: Codable, Equatable, Sendable {
     var cashUSD: Decimal
     var btc: Decimal
     var trades: [TradeRecord]

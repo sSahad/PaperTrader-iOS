@@ -7,11 +7,46 @@
 
 import Foundation
 
-/// Pure business logic for executing local paper trades.
-///
-/// This type does not perform networking or persistence. It takes a portfolio
-/// and returns an updated copy, which makes it straightforward to unit test.
-struct PaperTradingEngine {
+nonisolated struct PaperTradingEngine: Sendable {
+    static let minimumBuyUSD = Decimal(string: "1.00", locale: Locale(identifier: "en_US_POSIX"))!
+    static let minimumSellBTC = Decimal(string: "0.00001", locale: Locale(identifier: "en_US_POSIX"))!
+    static let maxUSDDecimals = 2
+    static let maxBTCDecimals = 8
+
+    func validateInput(
+        side: TradeSide,
+        amount: Decimal,
+        portfolio: Portfolio
+    ) -> PaperTradingError? {
+        guard amount > .zero else {
+            return .invalidAmount
+        }
+
+        let maxDecimals = side == .buy ? Self.maxUSDDecimals : Self.maxBTCDecimals
+        if decimalPlaces(of: amount) > maxDecimals {
+            return .tooManyDecimalPlaces(maxDecimals: maxDecimals)
+        }
+
+        switch side {
+        case .buy:
+            if amount < Self.minimumBuyUSD {
+                return .amountTooSmall(minimumDescription: "$1.00 USD")
+            }
+            if amount > portfolio.cashUSD {
+                return .insufficientCash
+            }
+        case .sell:
+            if amount < Self.minimumSellBTC {
+                return .amountTooSmall(minimumDescription: "0.00001 BTC")
+            }
+            if amount > portfolio.btc {
+                return .insufficientBitcoin
+            }
+        }
+
+        return nil
+    }
+
     func execute(
         side: TradeSide,
         amount: Decimal,
@@ -19,24 +54,24 @@ struct PaperTradingEngine {
         portfolio: Portfolio,
         date: Date = Date()
     ) throws -> Portfolio {
-        guard amount > .zero else {
-            throw PaperTradingError.invalidAmount
-        }
-
         guard price > .zero else {
             throw PaperTradingError.invalidPrice
+        }
+
+        if let validationError = validateInput(side: side, amount: amount, portfolio: portfolio) {
+            throw validationError
         }
 
         var updatedPortfolio = portfolio
 
         switch side {
         case .buy:
-            // The buy amount is entered in USD.
-            guard amount <= portfolio.cashUSD else {
-                throw PaperTradingError.insufficientCash
-            }
+            let rawBTC = amount / price
+            let btcQuantity = roundDown(rawBTC, scale: Self.maxBTCDecimals)
 
-            let btcQuantity = amount / price
+            guard btcQuantity > .zero else {
+                throw PaperTradingError.amountTooSmall(minimumDescription: "$1.00 USD")
+            }
 
             updatedPortfolio.cashUSD -= amount
             updatedPortfolio.btc += btcQuantity
@@ -52,12 +87,12 @@ struct PaperTradingEngine {
             )
 
         case .sell:
-            // The sell amount is entered in BTC.
-            guard amount <= portfolio.btc else {
-                throw PaperTradingError.insufficientBitcoin
-            }
+            let rawProceeds = amount * price
+            let proceeds = roundDown(rawProceeds, scale: Self.maxUSDDecimals)
 
-            let proceeds = amount * price
+            guard proceeds > .zero else {
+                throw PaperTradingError.amountTooSmall(minimumDescription: "0.00001 BTC")
+            }
 
             updatedPortfolio.btc -= amount
             updatedPortfolio.cashUSD += proceeds
@@ -74,5 +109,16 @@ struct PaperTradingEngine {
         }
 
         return updatedPortfolio
+    }
+
+    private func decimalPlaces(of value: Decimal) -> Int {
+        max(0, -value.exponent)
+    }
+
+    private func roundDown(_ value: Decimal, scale: Int) -> Decimal {
+        var input = value
+        var result = Decimal()
+        NSDecimalRound(&result, &input, scale, .down)
+        return result
     }
 }

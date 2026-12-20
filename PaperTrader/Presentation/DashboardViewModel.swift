@@ -12,9 +12,11 @@ import Combine
 final class DashboardViewModel: ObservableObject {
     @Published private(set) var portfolio: Portfolio?
     @Published private(set) var currentPrice: Decimal?
+    @Published private(set) var lastTickDate: Date?
     @Published private(set) var candles: [Candle] = []
     @Published private(set) var connectionStatus = "Connecting…"
     @Published private(set) var isLoadingPortfolio = true
+    @Published private(set) var isLoadingCandles = false
     @Published private(set) var isExecutingTrade = false
     @Published private(set) var tradeError: String?
 
@@ -23,6 +25,8 @@ final class DashboardViewModel: ObservableObject {
     private let tradingEngine: PaperTradingEngine
 
     private var hasStarted = false
+    private var streamTask: Task<Void, Never>?
+    private var watchdogTask: Task<Void, Never>?
 
     init(
         marketService: MarketDataService,
@@ -34,15 +38,24 @@ final class DashboardViewModel: ObservableObject {
         self.tradingEngine = tradingEngine
     }
 
+    var isLiveConnection: Bool {
+        guard connectionStatus == "Live", let lastTickDate else {
+            return false
+        }
+        return Date().timeIntervalSince(lastTickDate) < 6.0
+    }
+
     var portfolioValue: Decimal? {
         portfolio?.totalValueUSD(currentPrice: currentPrice)
     }
 
-    func start() {
-        guard !hasStarted else {
-            return
-        }
+    var currentPriceDouble: Double? {
+        guard let currentPrice else { return nil }
+        return NSDecimalNumber(decimal: currentPrice).doubleValue
+    }
 
+    func start() {
+        guard !hasStarted else { return }
         hasStarted = true
 
         Task {
@@ -53,13 +66,52 @@ final class DashboardViewModel: ObservableObject {
             await loadCandles()
         }
 
-        Task {
-            await runPriceStream()
+        restartPriceStream()
+        startWatchdog()
+    }
+
+    func handleSceneDidBecomeActive() {
+        guard hasStarted else { return }
+        // Force fresh socket connection on foreground resume so suspended sockets recover immediately
+        connectionStatus = "Reconnecting…"
+        restartPriceStream()
+
+        if candles.isEmpty {
+            Task {
+                await loadCandles()
+            }
         }
     }
 
+    func handleSceneDidEnterBackground() {
+        streamTask?.cancel()
+        streamTask = nil
+        if connectionStatus == "Live" {
+            connectionStatus = "Paused"
+        }
+    }
+
+    func inlineValidationError(side: TradeSide, amountText: String) -> String? {
+        let trimmed = amountText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let portfolio else { return nil }
+
+        let normalized = trimmed.replacingOccurrences(of: ",", with: ".")
+        guard let amount = Decimal(string: normalized, locale: Locale(identifier: "en_US_POSIX")) else {
+            return "Enter a valid number."
+        }
+
+        return tradingEngine.validateInput(
+            side: side,
+            amount: amount,
+            portfolio: portfolio
+        )?.errorDescription
+    }
+
     func executeTrade(side: TradeSide, amountText: String) async {
-        guard !isExecutingTrade else {
+        guard !isExecutingTrade else { return }
+
+        guard isLiveConnection else {
+            tradeError = PaperTradingError.staleMarketPrice.errorDescription
             return
         }
 
@@ -96,11 +148,22 @@ final class DashboardViewModel: ObservableObject {
                 portfolio: portfolio
             )
 
-            // Update the UI only after persistence succeeds.
             try await portfolioRepository.save(updatedPortfolio)
             self.portfolio = updatedPortfolio
         } catch {
             tradeError = error.localizedDescription
+        }
+    }
+
+    func resetPortfolio() async {
+        guard !isExecutingTrade else { return }
+
+        do {
+            let freshPortfolio = Portfolio.initial
+            try await portfolioRepository.save(freshPortfolio)
+            self.portfolio = freshPortfolio
+        } catch {
+            tradeError = "Could not reset portfolio: \(error.localizedDescription)"
         }
     }
 
@@ -112,20 +175,45 @@ final class DashboardViewModel: ObservableObject {
         do {
             portfolio = try await portfolioRepository.load()
         } catch {
-            tradeError = """
-            Could not load your saved portfolio: \(error.localizedDescription)
-            """
+            tradeError = "Could not load your saved portfolio: \(error.localizedDescription)"
         }
 
         isLoadingPortfolio = false
     }
 
-    private func loadCandles() async {
+    func loadCandles() async {
+        guard !isLoadingCandles else { return }
+        isLoadingCandles = true
+        defer { isLoadingCandles = false }
+
         do {
             candles = try await marketService.fetchCandles()
         } catch {
-            // The screen remains usable if historical data is unavailable.
-            connectionStatus = "Chart data unavailable"
+            // Leave candles empty so automatic retry can recover once online
+        }
+    }
+
+    private func restartPriceStream() {
+        streamTask?.cancel()
+        streamTask = Task {
+            await runPriceStream()
+        }
+    }
+
+    private func startWatchdog() {
+        watchdogTask?.cancel()
+        watchdogTask = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled else { break }
+
+                if connectionStatus == "Live",
+                   let lastTickDate,
+                   Date().timeIntervalSince(lastTickDate) >= 6.0 {
+                    connectionStatus = "Reconnecting…"
+                    restartPriceStream()
+                }
+            }
         }
     }
 
@@ -135,8 +223,19 @@ final class DashboardViewModel: ObservableObject {
 
             do {
                 for try await tick in stream {
+                    guard !Task.isCancelled else { break }
+                    let wasDisconnected = connectionStatus != "Live"
                     currentPrice = tick.price
+                    lastTickDate = Date()
                     connectionStatus = "Live"
+                    updateLiveCandle(with: tick)
+
+                    // Automatically retry historical K-lines once WebSocket connects if chart was empty
+                    if wasDisconnected && candles.isEmpty {
+                        Task {
+                            await loadCandles()
+                        }
+                    }
                 }
 
                 if !Task.isCancelled {
@@ -148,11 +247,46 @@ final class DashboardViewModel: ObservableObject {
                 }
             }
 
-            guard !Task.isCancelled else {
-                break
-            }
-
+            guard !Task.isCancelled else { break }
             try? await Task.sleep(for: .seconds(2))
+        }
+    }
+
+    private func updateLiveCandle(with tick: MarketTick) {
+        guard !candles.isEmpty else { return }
+
+        let priceDouble = NSDecimalNumber(decimal: tick.price).doubleValue
+        guard priceDouble > 0 else { return }
+
+        let calendar = Calendar.current
+        let minuteBucket = calendar.date(
+            from: calendar.dateComponents([.year, .month, .day, .hour, .minute], from: tick.time)
+        ) ?? tick.time
+
+        if let lastIndex = candles.indices.last {
+            let last = candles[lastIndex]
+            if last.time == minuteBucket {
+                candles[lastIndex] = Candle(
+                    time: last.time,
+                    open: last.open,
+                    high: max(last.high, priceDouble),
+                    low: min(last.low, priceDouble),
+                    close: priceDouble
+                )
+            } else if minuteBucket > last.time {
+                candles.append(
+                    Candle(
+                        time: minuteBucket,
+                        open: priceDouble,
+                        high: priceDouble,
+                        low: priceDouble,
+                        close: priceDouble
+                    )
+                )
+                if candles.count > 100 {
+                    candles.removeFirst()
+                }
+            }
         }
     }
 }

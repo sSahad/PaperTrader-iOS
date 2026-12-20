@@ -12,22 +12,18 @@ struct PaperTraderApp: App {
     @StateObject private var viewModel: DashboardViewModel
 
     init() {
-        let repository: JSONPortfolioRepository
-
         do {
-            repository = try JSONPortfolioRepository()
-        } catch {
-            // The Documents folder should normally always be available.
-            // This fallback keeps app initialization simple if it is not.
-            fatalError("Could not initialize portfolio storage: \(error)")
-        }
+            let repository = try SwiftDataPortfolioRepository()
 
-        _viewModel = StateObject(
-            wrappedValue: DashboardViewModel(
-                marketService: BinanceMarketDataService(),
-                portfolioRepository: repository
+            _viewModel = StateObject(
+                wrappedValue: DashboardViewModel(
+                    marketService: BinanceMarketDataService(),
+                    portfolioRepository: repository
+                )
             )
-        )
+        } catch {
+            fatalError("Could not initialize SwiftData portfolio storage: \(error)")
+        }
     }
 
     var body: some Scene {

@@ -7,7 +7,7 @@
 
 import Foundation
 
-enum TradeSide: String, Codable {
+nonisolated enum TradeSide: String, Codable, Sendable {
     case buy
     case sell
 
@@ -22,7 +22,8 @@ enum TradeSide: String, Codable {
 }
 
 /// A locally executed paper trade.
-struct TradeRecord: Identifiable, Codable, Equatable {
+nonisolated struct TradeRecord: Identifiable, Codable, Equatable, Sendable {
+
     let id: UUID
     let date: Date
     let side: TradeSide
