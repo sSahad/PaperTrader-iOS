@@ -1,9 +1,6 @@
 # PaperTrader — Native iOS BTC/USD Paper Trading Simulator
 
-![Swift](https://shields.io)
-![iOS](https://shields.io)
-![Xcode](https://shields.io)
-![Dependencies](https://shields.io)
+`Swift 6` • `iOS 17.0+` • `SwiftUI` • `Swift Charts` • `SwiftData` • `Zero Third-Party Dependencies`
 
 A native iOS paper-trading simulator for the **BTC/USD** spot market built with **SwiftUI**, **Swift Charts**, **SwiftData**, and **Swift Concurrency (`async/await`)**—with **zero third-party dependencies**.
 
